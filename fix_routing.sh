@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # ==================================================================
-#  Sing-box + WARP 路由牵线修复脚本 (fix_routing.sh) v1.1
+#  Sing-box + WARP 路由牵线修复脚本 (fix_routing.sh) v1.2
 #  用途: 将 WARP 的解锁能力接入 Sing-box，解决谷歌验证码和 AI 解锁
-#  必须在 Sing-box 和 WARP 都安装完成后运行！
+#  兼容性: 完美适配 Sing-box 1.12.0+ (移除了已弃用的 geosite)
 # ==================================================================
 
 GREEN="\033[32m"
@@ -51,6 +51,7 @@ detect_config_mode() {
 }
 
 patch_multi_config() {
+    # 写入出站文件
     local OUTBOUND_FILE="${SINGBOX_CONF_DIR}/99-warp-outbound.json"
     cat > "$OUTBOUND_FILE" << EOF
 {
@@ -65,21 +66,34 @@ patch_multi_config() {
   ]
 }
 EOF
+    
+    # 写入分流规则文件 (使用兼容新版 Sing-box 的 domain 方式)
     local ROUTE_FILE="${SINGBOX_CONF_DIR}/98-warp-routes.json"
     cat > "$ROUTE_FILE" << EOF
 {
   "route": {
     "rules": [
       {
-        "geosite": ["netflix", "google", "openai", "youtube", "disney"],
-        "outbound": "WARP-Unlock",
-        "comment": "由 fix_routing.sh 自动添加：Google/Netflix/AI 走 WARP"
+        "domain": [
+          "google.com",
+          "google.hk",
+          "google.tw",
+          "netflix.com",
+          "netflix.net",
+          "nflximg.net",
+          "openai.com",
+          "chatgpt.com",
+          "youtube.com",
+          "googlevideo.com",
+          "disneyplus.com"
+        ],
+        "outbound": "WARP-Unlock"
       }
     ]
   }
 }
 EOF
-    print_ok "WARP 路由分流已写入（多文件模式）。"
+    print_ok "WARP 路由分流已写入（多文件模式，兼容新版内核）。"
 }
 
 patch_single_config() {
@@ -97,8 +111,16 @@ try:
     if not any(o.get("tag") == "WARP-Unlock" for o in config["outbounds"]):
         config["outbounds"].append(warp_outbound)
 
-    # 添加路由规则 (增加 google)
-    warp_rule = {"geosite": ["netflix", "google", "openai", "youtube", "disney"], "outbound": "WARP-Unlock"}
+    # 添加路由规则 (使用兼容新版 Sing-box 的 domain 方式)
+    warp_rule = {
+        "domain": [
+            "google.com", "google.hk", "google.tw", 
+            "netflix.com", "netflix.net", "nflximg.net", 
+            "openai.com", "chatgpt.com", 
+            "youtube.com", "googlevideo.com", "disneyplus.com"
+        ], 
+        "outbound": "WARP-Unlock"
+    }
     if "route" not in config: config["route"] = {"rules": []}
     if not any(r.get("outbound") == "WARP-Unlock" for r in config["route"]["rules"]):
         config["route"]["rules"].insert(0, warp_rule)
@@ -124,4 +146,4 @@ else
 fi
 
 systemctl restart sing-box
-print_ok "配置已更新，谷歌搜索现在将通过 WARP 解锁，跳过验证码！"
+print_ok "配置已更新并重启！谷歌搜索现在将通过 WARP 解锁，跳过验证码！"
